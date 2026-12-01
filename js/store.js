@@ -7,6 +7,9 @@ const empty = () => ({
   version: 1,
   notes: [],   // { id, date, mood, title, body, createdAt, updatedAt }
   txns: [],    // { id, type: 'out'|'in', amount, category, date, note, link?: { kutuId, round, kind } }
+  customCategories: [ // her own categories, see js/categories.js
+    { id: 'tiktok', type: 'out', name: 'TikTok', emoji: '🎵' },
+  ],
   kutu: [],    // see js/kutu.js
   todos: [],   // see js/todo.js
   todoLists: [
