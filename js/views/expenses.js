@@ -2,20 +2,12 @@
 import { getState, upsert, remove, find } from '../store.js';
 import { esc, rm, rmStat, today, monthKey, fmtMonth, shiftMonth, fmtDateLong, relDays } from '../util.js';
 import { openSheet, confirmSheet, toast, formData, icon } from '../ui.js';
+import {
+  BUILT_IN, DEFAULT_EMOJI, categories, ownCategories, catEmoji,
+  addCategory, editCategory, deleteCategory, recordCount,
+} from '../categories.js';
 
-export const CATEGORIES = {
-  out: [
-    ['Food', '🍛'], ['Groceries', '🛒'], ['Transport', '⛽'], ['Bills & Utilities', '💡'],
-    ['Shopping', '🛍️'], ['Beauty & Self-care', '💅'], ['Health', '💊'], ['Entertainment', '🎬'],
-    ['Education', '📚'], ['Family', '👨‍👩‍👧'], ['Charity', '🤲'], ['Kutu', '🤝'], ['Others', '📦'],
-  ],
-  in: [
-    ['Salary', '💼'], ['Side income', '💸'], ['Kutu', '🤝'], ['Gift', '🎁'], ['Others', '📦'],
-  ],
-};
-
-export const catEmoji = (type, cat) =>
-  (CATEGORIES[type] || []).find(([c]) => c === cat)?.[1] || '📦';
+const NEW_CAT = '__new';
 
 let month = monthKey(today());
 let filter = 'all'; // all | out | in
@@ -65,8 +57,13 @@ export function bindTxnRows(root) {
 
 export function openTxnForm(existing, defaults = {}) {
   const t = existing || { type: 'out', amount: '', category: 'Food', date: today(), note: '', ...defaults };
-  const catOptions = (type) => CATEGORIES[type]
-    .map(([c, e]) => `<option value="${esc(c)}" ${c === t.category ? 'selected' : ''}>${e} ${esc(c)}</option>`).join('');
+  const catOptions = (type) => {
+    const list = categories(type);
+    // Keep a record's category even if it isn't in the list any more.
+    if (t.category && t.type === type && !list.some(([c]) => c === t.category)) list.unshift([t.category, catEmoji(type, t.category)]);
+    return list.map(([c, e]) => `<option value="${esc(c)}" ${c === t.category ? 'selected' : ''}>${e} ${esc(c)}</option>`).join('')
+      + `<option value="${NEW_CAT}">＋ New category…</option>`;
+  };
 
   openSheet({
     title: existing ? 'Edit record' : 'New record',
@@ -80,9 +77,15 @@ export function openTxnForm(existing, defaults = {}) {
           <span>Amount (RM)</span>
           <input name="amount" type="number" inputmode="decimal" step="0.01" min="0.01" required value="${esc(t.amount)}" placeholder="0.00">
         </label>
-        <label class="field"><span>Category</span>
-          <select name="category">${catOptions(t.type)}</select>
-        </label>
+        <div class="field">
+          <label class="label" for="txnCategory">Category</label>
+          <select name="category" id="txnCategory">${catOptions(t.type)}</select>
+          <div class="row gap" id="newCat" hidden>
+            <input class="emoji-input" id="newCatEmoji" value="${DEFAULT_EMOJI}" maxlength="4" aria-label="New category emoji">
+            <input class="grow" id="newCatName" maxlength="24" placeholder="New category name" aria-label="New category name">
+            <button type="button" class="btn" data-add-cat>${icon('plus')} Add</button>
+          </div>
+        </div>
         <label class="field"><span>Date</span>
           <input name="date" type="date" required value="${esc(t.date)}">
         </label>
@@ -97,13 +100,38 @@ export function openTxnForm(existing, defaults = {}) {
       </form>`,
     onMount(root, close) {
       const form = root.querySelector('#txnForm');
+      const newCat = root.querySelector('#newCat');
+      const newName = root.querySelector('#newCatName');
+      const showNewCat = () => {
+        newCat.hidden = form.category.value !== NEW_CAT;
+        if (!newCat.hidden) newName.focus();
+      };
+      /** Create the typed category and select it; false (with a message) if it can't be made. */
+      const createCat = () => {
+        try {
+          t.category = addCategory(t.type, newName.value, root.querySelector('#newCatEmoji').value);
+        } catch (err) { toast(err.message); newName.focus(); return false; }
+        form.category.innerHTML = catOptions(t.type);
+        newName.value = '';
+        newCat.hidden = true;
+        toast(`Category “${t.category}” added 💕`);
+        return true;
+      };
+      form.category.addEventListener('change', () => {
+        if (form.category.value !== NEW_CAT) t.category = form.category.value;
+        showNewCat();
+      });
+      root.querySelector('[data-add-cat]').addEventListener('click', createCat);
+      newName.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); createCat(); } });
       form.querySelectorAll('[name=type]').forEach((r) => r.addEventListener('change', () => {
         t.type = r.value;
-        t.category = CATEGORIES[r.value][0][0];
+        t.category = categories(r.value)[0][0];
         form.category.innerHTML = catOptions(r.value);
+        showNewCat();
       }));
       form.addEventListener('submit', (e) => {
         e.preventDefault();
+        if (form.category.value === NEW_CAT && !createCat()) return;
         const d = formData(form);
         upsert('txns', { ...(existing || {}), ...d, amount: Math.round(parseFloat(d.amount) * 100) / 100 });
         month = monthKey(d.date);
@@ -114,6 +142,75 @@ export function openTxnForm(existing, defaults = {}) {
         close();
         if (await confirmSheet('Delete this record?')) { remove('txns', existing.id); toast('Record deleted'); }
       });
+    },
+  });
+}
+
+// ---------- Manage categories ----------
+function openCategoryManager(type = 'out') {
+  const draw = () => {
+    const own = ownCategories(type);
+    return own.length ? own.map((c) => `
+      <li class="list-row" data-cat="${c.id}">
+        <input class="emoji-input" value="${esc(c.emoji)}" maxlength="4" aria-label="Emoji for ${esc(c.name)}" data-emoji>
+        <input class="grow" value="${esc(c.name)}" maxlength="24" aria-label="Category name" data-name>
+        <button type="button" class="icon-btn sm" data-del-cat aria-label="Delete ${esc(c.name)}">${icon('trash')}</button>
+      </li>`).join('') : '<li class="muted small">No categories of your own yet — add one below.</li>';
+  };
+  const builtIns = (type) => BUILT_IN[type].map(([c, e]) => `${e} ${esc(c)}`).join(' · ');
+
+  openSheet({
+    title: 'My categories',
+    body: `
+      <div class="segmented" role="radiogroup" aria-label="Category type">
+        <label><input type="radio" name="catType" value="out" ${type === 'out' ? 'checked' : ''}><span>${icon('arrowUp')} Expense</span></label>
+        <label><input type="radio" name="catType" value="in" ${type === 'in' ? 'checked' : ''}><span>${icon('arrowDown')} Income</span></label>
+      </div>
+      <ul class="lists-edit mt" id="catsEdit">${draw()}</ul>
+      <div class="row gap mt">
+        <input class="emoji-input" id="newEmoji" value="${DEFAULT_EMOJI}" maxlength="4" aria-label="New category emoji">
+        <input class="grow" id="newCatName" maxlength="24" placeholder="New category name" aria-label="New category name">
+        <button type="button" class="btn" data-add-cat>${icon('plus')} Add</button>
+      </div>
+      <p class="hint mt">Renaming a category updates its old records too. Deleting one moves its records to Others.</p>
+      <p class="hint mt" id="builtIns">Always there: ${builtIns(type)}</p>
+      <button class="btn primary block mt" data-close>Done</button>`,
+    onMount(root, close) {
+      const ul = root.querySelector('#catsEdit');
+      const redraw = () => {
+        ul.innerHTML = draw();
+        root.querySelector('#builtIns').innerHTML = `Always there: ${builtIns(type)}`;
+      };
+      root.querySelectorAll('[name=catType]').forEach((r) => r.addEventListener('change', () => { type = r.value; redraw(); }));
+      ul.addEventListener('change', (e) => {
+        const li = e.target.closest('[data-cat]');
+        if (!li) return;
+        try {
+          editCategory(li.dataset.cat, li.querySelector('[data-name]').value, li.querySelector('[data-emoji]').value);
+        } catch (err) { toast(err.message); }
+        redraw();
+      });
+      ul.addEventListener('click', async (e) => {
+        const btn = e.target.closest('[data-del-cat]');
+        if (!btn) return;
+        const id = btn.closest('[data-cat]').dataset.cat;
+        const n = recordCount(id);
+        if (!n) { deleteCategory(id); redraw(); toast('Category deleted'); return; }
+        // Records would move: confirm first, then come back here.
+        close();
+        if (await confirmSheet(`${n} record${n === 1 ? '' : 's'} in this category will move to Others.`)) { deleteCategory(id); toast('Category deleted'); }
+        openCategoryManager(type);
+      });
+      const add = () => {
+        try {
+          addCategory(type, root.querySelector('#newCatName').value, root.querySelector('#newEmoji').value);
+        } catch (err) { toast(err.message); return; }
+        root.querySelector('#newCatName').value = '';
+        root.querySelector('#newEmoji').value = DEFAULT_EMOJI;
+        redraw();
+      };
+      root.querySelector('[data-add-cat]').addEventListener('click', add);
+      root.querySelector('#newCatName').addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); add(); } });
     },
   });
 }
@@ -145,7 +242,7 @@ export default {
       </section>
 
       <section class="card">
-        <h3 class="card-title">Spending by category</h3>
+        <div class="row between"><h3 class="card-title">Spending by category</h3><button class="link" data-cats>${icon('edit')} Categories</button></div>
         ${categoryBars(byCategory(all, 'out'))}
       </section>
 
@@ -175,6 +272,7 @@ export default {
       filter = b.dataset.filter; rerender();
     }));
     root.querySelector('[data-add]')?.addEventListener('click', () => openTxnForm());
+    root.querySelector('[data-cats]').addEventListener('click', () => openCategoryManager());
     bindTxnRows(root);
   },
 };

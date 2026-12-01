@@ -16,7 +16,7 @@ Every time the app opens, the dashboard greets her with:
 - **📔 Diary** — daily entries with a mood, search, and a writing streak.
 - **✅ To-do** — quick add, Today / Upcoming / All views, custom lists with emoji (🏠 Home, 🛒 Shopping, 💼 Work, 💕 Personal…), due date & time, ★ important, and **repeating tasks** (daily, weekly, monthly or every X days — ticking one creates the next).
 - **⚖️ Weight** — one weigh-in a day (kg, 1 decimal, optional note), a trend chart (7D / 30D / 3M / All) with a 7-day average, week / month / since-start changes, lowest & highest, editable history. Extras: a **goal** with a progress bar and optional target date, **BMI** (Malaysian cut-offs) once your height is set, a daily **weigh-in reminder** (only on days not yet logged; no numbers are sent) and **gentle mode** (on by default: soft colours and kind words, no red for small ups).
-- **💸 Expenses** — expenses & income by category, month navigation, category breakdown and monthly balance.
+- **💸 Expenses** — expenses & income by category, month navigation, category breakdown and monthly balance. Add your own categories (🎵 TikTok is there already) right from the record form or under **Categories** — rename, change the emoji or delete them any time; built-in ones always stay.
 - **🤝 Duit kutu** — manage many groups at once: **weekly**, **every 10 days**, **monthly**, or any custom interval.
   - Set the turn order (or 🎲 shuffle), tick **Me** on your slot(s) — more than one is fine.
   - Automatic round schedule with dates & recipients, per-member payment ticks, overdue rounds flagged ⚠️.
@@ -76,6 +76,7 @@ js/app.js               hash router, navigation, FAB, SW updates
 js/store.js             localStorage store + backup
 js/kutu.js              kutu logic: round schedule, status, payments
 js/todo.js              to-do logic: sorting, repeating tasks, lists
+js/categories.js        expense categories: built-in + your own
 js/weight.js            weight logic: stats, 7-day average, goal, BMI
 js/reminders.js         push reminders: builds the list, syncs with push-worker/
 js/loveLetter.js        love letter logic: date → letter, special dates

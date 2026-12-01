@@ -2,7 +2,7 @@
 // Bump VERSION whenever app files change so users receive the new version.
 importScripts('./push-config.js');
 
-const VERSION = 'mimi-v9';
+const VERSION = 'mimi-v10';
 const PUSH_CACHE = 'mimi-push'; // device token for reminders — kept across versions
 const ASSETS = [
   './',
@@ -20,6 +20,7 @@ const ASSETS = [
   './js/views/expenses.js',
   './js/views/todo.js',
   './js/todo.js',
+  './js/categories.js',
   './js/views/kutu.js',
   './js/views/settings.js',
   './js/views/loveLetter.js',
